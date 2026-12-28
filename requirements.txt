@@ -1,0 +1,5 @@
+git+https://github.com/roboflow/sports.git
+ultralytics
+lap
+pandas
+gdown
