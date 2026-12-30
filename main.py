@@ -1,8 +1,8 @@
-"""Turn a match video into a 2D map of the players and ball.
+"""Turn a match video into a 2D map of the players and ball, with live stats.
 
     python main.py data/clip.mp4
 
-Saves positions.csv (where everyone is, in metres) and map.mp4 (video with the map below it).
+Saves positions.csv (where everyone is, in metres), stats.csv and dashboard.mp4.
 """
 import sys
 import cv2
@@ -15,10 +15,11 @@ from sports.annotators.soccer import draw_pitch, draw_points_on_pitch
 from sports.common.view import ViewTransformer
 from sports.configs.soccer import SoccerPitchConfiguration
 from ultralytics import YOLO
+from dashboard import COLOURS, charts, scoreboard
+from stats import work_out
 
 PITCH = SoccerPitchConfiguration(length=10500, width=6800, penalty_box_length=1650, penalty_box_width=4032)  # cm
 KINDS = {0: "ball", 1: "goalkeeper", 2: "player", 3: "referee"}
-COLOURS = {"team 0": "#00BFFF", "team 1": "#FF1493", "referee": "#FFD700", "ball": "#FFFFFF"}
 DEVICE = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -83,12 +84,14 @@ def split_teams(df):
     return df.drop(columns=["c1", "c2", "c3"])
 
 
-def draw(video, df, out):
-    """Mark everyone on the video and put the 2D map underneath."""
+def draw(video, df, stats, out):
+    """The match video on top, with the stats, 2D map and charts underneath."""
     info = sv.VideoInfo.from_video_path(video)
     blank = draw_pitch(PITCH)
     map_w = info.width // 2
     map_h = blank.shape[0] * map_w // blank.shape[1] // 2 * 2
+    side = info.width // 4
+    lines = charts(stats, side, map_h, info.fps)
     size = sv.VideoInfo(width=info.width, height=info.height + map_h, fps=info.fps)
     with sv.VideoSink(out, size) as sink:
         for n, frame in enumerate(sv.get_video_frames_generator(video)):
@@ -99,8 +102,7 @@ def draw(video, df, out):
                     cv2.ellipse(frame, (int(u), int(v)), (22, 8), 0, 0, 360, c.as_bgr(), 3)
                 spots = group[["x", "y"]].dropna().to_numpy(float) * 100
                 draw_points_on_pitch(PITCH, spots, face_color=c, radius=10 if team == "ball" else 16, pitch=pitch)
-            panel = np.zeros((map_h, info.width, 3), np.uint8)
-            panel[:, map_w // 2:map_w // 2 + map_w] = cv2.resize(pitch, (map_w, map_h))
+            panel = np.hstack([scoreboard(stats.loc[n], side, map_h), cv2.resize(pitch, (map_w, map_h)), lines(n)])
             sink.write_frame(np.vstack([frame, panel]))
 
 
@@ -108,5 +110,7 @@ if __name__ == "__main__":
     video = sys.argv[1]
     positions = split_teams(drop_ball_blips(find_everyone(video)))
     positions.to_csv("positions.csv", index=False)
-    draw(video, positions, "map.mp4")
-    print("\nSaved positions.csv and map.mp4")
+    stats = work_out(positions)
+    stats.to_csv("stats.csv")
+    draw(video, positions, stats, "dashboard.mp4")
+    print("\nSaved positions.csv, stats.csv and dashboard.mp4")

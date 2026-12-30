@@ -1,34 +1,46 @@
 # Soccer analytics
 
-Turns a match video into a 2D map of the players and ball, using open source models.
+Turns a match video into a live dashboard with a 2D map, possession, passes, xT and EPV. It joins together open source models, so nothing is trained here.
 
-![2D map of both teams, the referee and the ball](example.png)
+![Dashboard: scoreboard, 2D map and xT and EPV charts](example.png)
 
-`video → find players, ball and pitch markings → 2D map → stats (next)`
+`video → find players, ball and pitch markings → 2D map → stats → dashboard`
 
 ## Run it
 
-Needs Python 3.11 or newer.
+Needs Python 3.11 or newer. [uv](https://docs.astral.sh/uv/) can install one for you.
 
-    python3 -m venv .venv
+    uv venv --python 3.12 --seed .venv
     source .venv/bin/activate
     pip install -r requirements.txt
     sh download.sh
     python main.py data/clip.mp4
 
-You get `map.mp4` (the video with the map below it) and `positions.csv` (where everyone is in each frame, in metres).
+You get `dashboard.mp4`, `positions.csv` (where everyone is in each frame, in metres) and `stats.csv` (the stats in each frame).
 
 ## How it works
 
-Everything is in `main.py`.
+| File | Job |
+|---|---|
+| `main.py` | Finds and follows everyone with YOLO and ByteTrack, maps them to the pitch, splits teams by shirt colour |
+| `stats.py` | Works out the stats from the map |
+| `dashboard.py` | Draws the scoreboard and charts |
 
-1. **Find:** one YOLO model finds players, goalkeepers and referees, and another finds the ball.
-2. **Follow:** ByteTrack, built into Ultralytics, gives each person an id from frame to frame.
-3. **Map:** a third YOLO model finds pitch markings, which show how to turn pixels into metres.
-4. **Teams:** players are split into two groups by shirt colour.
+- **Possession:** a player has the ball after staying within 2 metres of it for 5 frames. Their team keeps it until the other team does the same.
+- **Passes:** the ball moves more than 5 metres from one player to a teammate within 5 seconds. Only completed passes count.
+- **xT:** the value of the ball's square in Karun Singh's published grid.
+- **EPV:** the value in Laurie Shaw's published grid, multiplied by the attacking team's share of the space around the ball. This is a rough estimate, not a full EPV model.
+
+## Limits
+
+- Tested on one 30-second clip from a steady camera. Cuts, replays and close-ups will break it.
+- It assumes teams don't change ends during the video.
+- A long loose ball counts as possession for the last team that had it.
 
 ## Credits
 
 - Models, sample clip and pitch drawing: [Roboflow sports](https://github.com/roboflow/sports) (code is MIT)
 - YOLO: [Ultralytics](https://github.com/ultralytics/ultralytics) (AGPL-3.0)
+- xT grid: Karun Singh, [Introducing Expected Threat](https://karun.in/blog/expected-threat.html)
+- EPV grid: Laurie Shaw, [LaurieOnTracking](https://github.com/Friends-of-Tracking-Data-FoTD/LaurieOnTracking) (MIT, Copyright (c) 2021 Friends-of-Tracking-Data-FoTD)
 - Footage: [DFL Bundesliga Data Shootout](https://www.kaggle.com/competitions/dfl-bundesliga-data-shootout), downloaded by `download.sh` and not stored here

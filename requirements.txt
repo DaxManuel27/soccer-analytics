@@ -3,3 +3,4 @@ ultralytics
 lap
 pandas
 gdown
+matplotlib
